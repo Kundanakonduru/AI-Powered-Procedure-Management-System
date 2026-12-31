@@ -1,4 +1,5 @@
-const BASE = '/api'
+const API_HOST = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
+const BASE = API_HOST ? `${API_HOST}/api` : '/api'
 let token = null
 export const setToken = value => { token = value }
 export const api = async (path, options={}) => {
