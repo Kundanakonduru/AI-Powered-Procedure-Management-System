@@ -11,7 +11,8 @@ from .routes import api
 def create_app(test_config=None):
     env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
     load_dotenv(env_path, override=True)
-    app = Flask(__name__)
+    flask_kwargs = {"instance_path": "/tmp/instance"} if os.getenv("VERCEL") else {}
+    app = Flask(__name__, **flask_kwargs)
     default_db = "sqlite:////tmp/procura_dev.db" if os.getenv("VERCEL") else "sqlite:///procura_dev.db"
     app.config.update(
         SECRET_KEY=os.getenv("SECRET_KEY", "dev-only-change-me"),
@@ -30,6 +31,10 @@ def create_app(test_config=None):
     origins = os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
     CORS(app, resources={r"/api/*": {"origins": origins}}, supports_credentials=False)
     app.register_blueprint(api, url_prefix="/api")
+
+    @app.get("/")
+    def index():
+        return jsonify(service="Procura AI API", status="ok", health="/api/health")
 
     @app.get("/api/health")
     def health():
@@ -54,7 +59,10 @@ def create_app(test_config=None):
         from . import models  # noqa
         from .seed import seed_demo_data
         if app.config.get("AUTO_CREATE_DB", False):
-            db.create_all()
-            if not app.config.get("TESTING"):
-                seed_demo_data()
+            try:
+                db.create_all()
+                if not app.config.get("TESTING"):
+                    seed_demo_data()
+            except Exception as exc:
+                app.logger.exception("Database initialization failed during startup: %s", exc)
     return app
