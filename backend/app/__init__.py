@@ -4,18 +4,22 @@ from flask import Flask, jsonify
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from dotenv import load_dotenv
+from werkzeug.exceptions import HTTPException
 from .extensions import db
 from .routes import api
 
 def create_app(test_config=None):
-    load_dotenv()
+    env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
+    load_dotenv(env_path, override=True)
     app = Flask(__name__)
+    default_db = "sqlite:////tmp/procura_dev.db" if os.getenv("VERCEL") else "sqlite:///procura_dev.db"
     app.config.update(
         SECRET_KEY=os.getenv("SECRET_KEY", "dev-only-change-me"),
         JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY", "dev-jwt-change-me"),
         JWT_ACCESS_TOKEN_EXPIRES=timedelta(minutes=30),
-        SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", "sqlite:///procura_dev.db"),
+        SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", default_db),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        AUTO_CREATE_DB=os.getenv("AUTO_CREATE_DB", "true").lower() == "true",
         RESET_TOKEN_TTL_MINUTES=int(os.getenv("RESET_TOKEN_TTL_MINUTES", "30")),
         FRONTEND_URL=os.getenv("FRONTEND_URL", "http://localhost:5173"),
     )
@@ -36,8 +40,21 @@ def create_app(test_config=None):
             db.session.rollback()
             return jsonify(status="degraded", database="unavailable"), 503
 
+    @app.errorhandler(HTTPException)
+    def handle_http_error(exc):
+        return jsonify(error=exc.description or exc.name), exc.code
+
+    @app.errorhandler(Exception)
+    def handle_unexpected_error(exc):
+        app.logger.exception("Unhandled server error")
+        db.session.rollback()
+        return jsonify(error="Internal server error. Check backend logs and database connection."), 500
+
     with app.app_context():
         from . import models  # noqa
+        from .seed import seed_demo_data
         if app.config.get("AUTO_CREATE_DB", False):
             db.create_all()
+            if not app.config.get("TESTING"):
+                seed_demo_data()
     return app

@@ -9,11 +9,30 @@ def _client():
     return genai.Client(api_key=key)
 
 def _json_response(prompt):
-    response = _client().models.generate_content(
-        model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
-        contents=prompt,
-        config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2),
-    )
+    client = _client()
+    primary = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    candidates = []
+    for m in (primary, "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-flash-latest"):
+        if m and m not in candidates:
+            candidates.append(m)
+
+    last_exc = None
+    response = None
+    for model_name in candidates:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2),
+            )
+            break
+        except Exception as exc:
+            last_exc = exc
+            if any(code in str(exc) for code in ("503", "UNAVAILABLE", "429", "404", "NOT_FOUND")):
+                continue
+            raise
+    if response is None:
+        raise last_exc
     try:
         return json.loads(response.text)
     except Exception as exc:

@@ -22,6 +22,52 @@ def log_action(actor, action, entity_type, entity_id=None, details=None):
 def manager_department_check(user, department_id):
     return user.role == "admin" or user.department_id == department_id
 
+@api.get("/auth/departments")
+def public_departments():
+    rows = Department.query.order_by(Department.name).all()
+    return jsonify(departments=[{"id": d.id, "name": d.name, "description": d.description} for d in rows])
+
+@api.post("/auth/register")
+def register():
+    data = body()
+    name = (data.get("name") or "").strip()
+    email = (data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
+    role = (data.get("role") or "").lower()
+    department_id = data.get("department_id")
+
+    if not name or not email or "@" not in email:
+        return jsonify(error="Valid name and email are required"), 400
+    if role not in VALID_ROLES:
+        return jsonify(error="Select a valid role (admin, manager, or employee)"), 400
+    if len(password) < 6:
+        return jsonify(error="Password must contain at least 6 characters"), 400
+    if User.query.filter(func.lower(User.email) == email).first():
+        return jsonify(error="Email is already registered"), 409
+
+    if role == "admin":
+        department_id = None
+    else:
+        if department_id:
+            if not Department.query.get(department_id):
+                return jsonify(error="Department not found"), 404
+        else:
+            dept = Department.query.order_by(Department.id).first()
+            if not dept:
+                dept = Department(name="Engineering", description="Default department")
+                db.session.add(dept)
+                db.session.flush()
+            department_id = dept.id
+
+    user = User(name=name, email=email, role=role, department_id=department_id)
+    user.set_password(password)
+    db.session.add(user)
+    db.session.flush()
+    log_action(user, "user.registered", "user", user.id, {"role": role})
+    db.session.commit()
+    token = create_access_token(identity=str(user.id))
+    return jsonify(access_token=token, user=user.public()), 201
+
 @api.post("/auth/login")
 def login():
     data = body()
