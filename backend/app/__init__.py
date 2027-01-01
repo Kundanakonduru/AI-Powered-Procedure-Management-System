@@ -1,6 +1,6 @@
 import os
 from datetime import timedelta
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from dotenv import load_dotenv
@@ -40,7 +40,11 @@ def create_app(test_config=None):
 
     @app.after_request
     def ensure_cors_headers(response):
-        response.headers.setdefault("Access-Control-Allow-Origin", "*" if origins == "*" else ", ".join(origins))
+        req_origin = request.headers.get("Origin", "")
+        if origins == "*" or req_origin.endswith(".vercel.app"):
+            response.headers["Access-Control-Allow-Origin"] = req_origin or "*"
+        else:
+            response.headers.setdefault("Access-Control-Allow-Origin", ", ".join(origins))
         response.headers.setdefault("Access-Control-Allow-Headers", "Content-Type, Authorization")
         response.headers.setdefault("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
         return response
