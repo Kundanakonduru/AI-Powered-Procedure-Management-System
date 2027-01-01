@@ -28,9 +28,16 @@ def create_app(test_config=None):
         app.config.update(test_config)
     db.init_app(app)
     JWTManager(app)
-    raw_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173")
+    default_cors = "*" if os.getenv("VERCEL") else "http://localhost:5173"
+    raw_origins = os.getenv("CORS_ORIGINS", default_cors)
     origins = "*" if raw_origins.strip() == "*" else [o.strip() for o in raw_origins.split(",") if o.strip()]
-    CORS(app, resources={r"/api/*": {"origins": origins}}, supports_credentials=False)
+    CORS(
+        app,
+        resources={r"/*": {"origins": origins}},
+        allow_headers=["Content-Type", "Authorization"],
+        methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+        supports_credentials=False,
+    )
     app.register_blueprint(api, url_prefix="/api")
 
     @app.get("/")
